@@ -17,13 +17,14 @@ declare(strict_types=1);
 
 namespace SimonSchaufi\Scanner\Tests\Unit\Php\Matcher;
 
-use SimonSchaufi\Scanner\Php\Matcher\MethodCallArgumentValueMatcher;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PhpParser\PhpVersion;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use SimonSchaufi\Scanner\Php\Matcher\MethodCallArgumentValueMatcher;
 
 final class MethodCallArgumentValueMatcherTest extends TestCase
 {
@@ -254,5 +255,60 @@ EOC;
 
         // Must not crash and should return no matches for dynamic calls
         self::assertEmpty($subject->getMatches());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: list<string>}>
+     */
+    public static function shippedConfigurationMatchesPluginTypeArgumentDataProvider(): array
+    {
+        return [
+            'configurePlugin() with list_type as fifth argument' => [
+                '\TYPO3\CMS\Extbase\Utility\ExtensionUtility::configurePlugin("Ext", "Plugin", [], [], "list_type");',
+                ['strong'],
+            ],
+            'configurePlugin() with CType as fifth argument' => [
+                '\TYPO3\CMS\Extbase\Utility\ExtensionUtility::configurePlugin("Ext", "Plugin", [], [], "CType");',
+                [],
+            ],
+            'configurePlugin() without fifth argument' => [
+                '\TYPO3\CMS\Extbase\Utility\ExtensionUtility::configurePlugin("Ext", "Plugin", [], []);',
+                [],
+            ],
+            'addPlugin() with list_type as second argument' => [
+                '\TYPO3\CMS\Core\Utility\ExtensionManagementUtility::addPlugin([], "list_type", "ext");',
+                ['strong'],
+            ],
+            'addPlugin() with CType as second argument' => [
+                '\TYPO3\CMS\Core\Utility\ExtensionManagementUtility::addPlugin([], "CType", "ext");',
+                [],
+            ],
+            'addPlugin() without second argument' => [
+                '\TYPO3\CMS\Core\Utility\ExtensionManagementUtility::addPlugin([]);',
+                [],
+            ],
+        ];
+    }
+
+    /**
+     * @param list<string> $expectedIndicators
+     */
+    #[Test]
+    #[DataProvider('shippedConfigurationMatchesPluginTypeArgumentDataProvider')]
+    public function shippedConfigurationMatchesPluginTypeArgument(string $phpCode, array $expectedIndicators): void
+    {
+        $parser = (new ParserFactory())->createForVersion(PhpVersion::fromComponents(8, 3));
+        $statements = $parser->parse('<?php ' . $phpCode);
+        self::assertIsArray($statements, 'Code could not be parsed.');
+
+        $subject = new MethodCallArgumentValueMatcher(
+            require dirname(__DIR__, 4) . '/config/Matcher/v14/MethodCallArgumentValueMatcher.php'
+        );
+        $traverser = new NodeTraverser();
+        $traverser->addVisitor(new NameResolver());
+        $traverser->addVisitor($subject);
+        $traverser->traverse($statements);
+
+        self::assertSame($expectedIndicators, array_column($subject->getMatches(), 'indicator'));
     }
 }
